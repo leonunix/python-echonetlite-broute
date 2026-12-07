@@ -9,16 +9,12 @@ logger = getLogger(__name__)
 
 
 class PropertyManager:
-    # キャッシュ対象のEPC
-    cacheEPCs = (0x82, 0x8a, 0x8d, 0x9d, 0x9e, 0x9f, 0xe7, 0xe8)
-    # サポートするEPC
-    supportEPCs = [0x80, 0x81, 0x82, 0x88, 0x8a, 0x8d, 0x97, 0x98, 0x9d, 0x9e, 0x9f,
-                   0xd3, 0xd7, 0xe0, 0xe1, 0xe2, 0xe3, 0xe4, 0xe5, 0xe7, 0xe8, 0xea, 0xeb, 0xec, 0xed]
     # 応答ESV
     resESVs = [0x72, 0x7a, 0x7e]
     # 通知ESV
     infESVs = [0x73, 0x74]
 
+    
     def __init__(self):
         self._cache = {}
         self._requests = {}
@@ -43,4 +39,49 @@ class PropertyManager:
         logger.info("sendFrametoEthernet: %s", frame)
         self._ether.sendResponse(frame)
         
+    # get frame from cache. if ttl is expired, send request to wisun
+    def getFramefromCache(self, frame, addr):
+        logger.info("getFramefromCache: %s", frame)
+        # frame need send to wisun
+        frame_need_send = False
 
+        # check all fame properties in cache and ttl is not expired
+        for property in frame.properties:
+            if property.epc in self._cache:
+                # check ttl is not expired, ttl expire is 30sec
+                if time.time() - self.cacheEPCs[property.epc].ttl >= 30:
+                    frame_need_send = True
+                    break
+            else:
+                frame_need_send = True
+                break
+        
+        if frame_need_send:
+            # send request to wisun
+            self._wisun.wisunSendFrame(frame)
+        
+            # wait response from wisun
+            # put frame to request queue
+        
+            self._requests.append(frame)
+            return None
+        
+        # return frame from cache
+        res_frame = Frame.create_response(frame)
+        for prop in frame.properties:
+            if prop.EPC in self._cache:
+                res_frame.properties.append(self._cache[prop.EPC])
+                
+        
+        
+            
+        if frame.esv == 0x62:
+            return self._getFramefromCache(frame)
+        else:
+            return self._setFramefromCache(frame)
+        
+
+    # Echonet送信（通知）
+    def sendNotification(self, frame):
+        if self._node is not None:
+            self._node.sendto(frame.get_bytes(), ('224.0.23.0', 3610))
